@@ -126,6 +126,19 @@ describe('read-only host resource detection', () => {
     expect(result).toMatchObject({ status: 'ok', resolvedPath: '/Users/test', freeBytes: 100 * GiB, filesystemId: 'device-1' })
     expect(vi.mocked(probes.statfs).mock.calls.map(([path]) => path)).toEqual(['/Users/test/.ollama/models', '/Users/test/.ollama', '/Users/test'])
   })
+  it.each([
+    [{ code: null, stdout: '', failureCode: 'ENOENT' }, 'command was not found'],
+    [{ code: 1, stdout: '', stderr: 'permission denied for private-fixture-socket' }, 'cannot access Docker'],
+    [{ code: 1, stdout: '', stderr: 'unable to resolve docker endpoint: context private-fixture not found' }, 'context is unavailable'],
+    [{ code: 1, stdout: '', stderr: 'failed to connect to the docker API at private-fixture; check if the path is correct and if the daemon is running: connect: no such file or directory' }, 'could not reach the Docker engine'],
+    [{ code: null, stdout: '', timedOut: true }, 'did not respond in time'],
+    [{ code: 0, stdout: '{}' }, 'did not identify the engine OS'],
+  ])('describes Docker resource failures without exposing raw command diagnostics', (response, guidance) => {
+    const result = parseDockerResources(response)
+    expect(result).toMatchObject({ status: 'unavailable', reason: expect.stringContaining(guidance) })
+    expect(JSON.stringify(result)).not.toContain('private-fixture')
+  })
+
   it('uses the host default model directory for an empty Ollama override', async () => {
     const snapshot = await readResources({ installPath: '/repo', platform: 'darwin', home: '/Users/test', env: { OLLAMA_MODELS: '' }, host, io: io() })
     expect(snapshot.ollamaDisk.path).toBe('/Users/test/.ollama/models')

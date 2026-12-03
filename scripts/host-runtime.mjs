@@ -43,8 +43,18 @@ export function nodeEnvironment({ platform = process.platform, env = process.env
   return { ...env, PATH: [runtimeDir, ...(env.PATH ?? '').split(':').filter(path => path && path !== runtimeDir)].join(':') }
 }
 
-export function hostEnvironment({ platform = process.platform, env = process.env, bash, home = homedir(), execPath = process.execPath } = {}) {
-  if (platform !== 'win32') return nodeEnvironment({ platform, env, execPath })
+export function hostEnvironment({ platform = process.platform, env = process.env, bash, home = homedir(), execPath = process.execPath, exists = existsSync } = {}) {
+  if (platform !== 'win32') {
+    const result = nodeEnvironment({ platform, env, execPath })
+    if (platform === 'darwin') {
+      const macHome = env.HOME || home
+      const dockerBins = [posix.join(macHome, '.docker/bin'), '/Applications/Docker.app/Contents/Resources/bin',
+        posix.join(macHome, 'Applications/Docker.app/Contents/Resources/bin')]
+      const available = dockerBins.filter(path => exists(posix.join(path, 'docker')))
+      result.PATH = [...new Set([...result.PATH.split(':'), ...available])].join(':')
+    }
+    return result
+  }
   if (!bash) throw new Error('A validated Git for Windows Bash path is required.')
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
   const result = { ...env }

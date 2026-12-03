@@ -1,6 +1,6 @@
 {
   "name": "persistent-memory-onboard",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "type": "module",
   "description": "One-command onboarding installer web app for persistent-memory (host-only; NOT shipped to the server).",
@@ -36,7 +36,7 @@
   },
   "overrides": {
     "@fastify/static": {
-      "glob": "14.0.3"
+      "glob": "14.0.7"
     }
   }
 }

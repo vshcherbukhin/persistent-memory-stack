@@ -2,6 +2,21 @@
 
 <!-- persistent-memory-release-line: public-v1 -->
 
+## 2.0.5 - 2026-12-03
+
+[GitHub release v2.0.5](https://github.com/vshcherbukhin/persistent-memory-stack/releases/tag/v2.0.5)
+
+| Service | Version | Change |
+| --- | --- | --- |
+| onboarding | 2.0.2 | Improve macOS Docker, Ollama, and Codex Desktop setup. |
+| installer, dashboard, and documentation | 2.0.5 | Discover the Docker Desktop CLI on macOS, publish the installer guidance, and update release metadata. |
+
+- Find Docker Desktop on macOS when its CLI is outside the Terminal's PATH.
+- Report whether Docker resource probing failed because of CLI discovery, socket access, context selection, timeout, or engine readiness. Keep resource requirements in place.
+- Reuse a running Ollama service and use Homebrew services to start an existing Homebrew installation.
+- Detect Codex Desktop in the unified ChatGPT app and continue to recognize the standalone Codex app.
+- Update locked dependencies to clear the release security audit.
+
 ## 2.0.4 - 2026-11-10
 
 [GitHub release v2.0.4](https://github.com/vshcherbukhin/persistent-memory-stack/releases/tag/v2.0.4)

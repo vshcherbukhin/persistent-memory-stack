@@ -25,6 +25,8 @@ export interface PrereqInstallHostState {
   hasDocker: boolean
   hasCompose?: boolean
   hasOllama: boolean
+  ollamaRunning?: boolean
+  hasBrewOllama?: boolean
   root?: string
   wingetPath?: string | null
   node24Version?: string | null
@@ -142,27 +144,15 @@ export function buildPrereqInstallPlan(
     })
   }
 
-  if (component === 'ollama' && !host.hasOllama) {
-    steps.push({
-      id: 'install-ollama',
-      name: 'Install Ollama',
-      cmd: [brew, 'install', 'ollama'],
-    })
-  }
-  if (component === 'ollama' && !host.hasOllama) {
-    steps.push({
-      id: 'start-ollama',
-      name: 'Start Ollama',
-      cmd: [brew, 'services', 'start', 'ollama'],
-    })
-  }
-  if (component === 'ollama' && host.hasOllama) {
-    steps.push({
-      id: 'start-ollama',
-      name: 'Start Ollama',
-      cmd: ['ollama', 'serve'],
-      detached: true,
-    })
+  if (component === 'ollama') {
+    if (!host.hasOllama) steps.push({ id: 'install-ollama', name: 'Install Ollama', cmd: [brew, 'install', 'ollama'] })
+    if (!host.ollamaRunning) {
+      const homebrewManaged = !host.hasOllama || (host.brewPath && host.hasBrewOllama)
+      steps.push({
+        id: 'start-ollama', name: 'Start Ollama',
+        ...(homebrewManaged ? { cmd: [brew, 'services', 'start', 'ollama'] } : { cmd: ['ollama', 'serve'], detached: true }),
+      })
+    }
   }
 
   return steps
