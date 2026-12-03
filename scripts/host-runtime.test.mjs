@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
@@ -13,6 +13,12 @@ test('host Node policy permits validated LTS lines, not all future dependency-co
   for (const version of ['18.20.0', '20.19.0', '22.11.0', '23.1.0', '25.0.0', '26.8.1', '28.0.0', '24', '24.1', '24.0.0-rc.1', '24.0.0 extra']) assert.equal(supportedNode(version), false, version)
   for (const version of ['22.12.0', '22.20.0', '24.0.0', '24.14.1', 'v24.14.1']) assert.equal(supportedNode(version), true, version)
   assert.throws(() => assertSupportedNode('26.8.1'), /Node 24 LTS.*restart the installer/)
+})
+
+test('macOS command-line host checks locate the bundled Docker CLI', () => {
+  const bundled = '/Applications/Docker.app/Contents/Resources/bin'
+  const env = hostEnvironment({ platform: 'darwin', env: { HOME: '/Users/Test', PATH: '/usr/bin' }, execPath: '/opt/node/bin/node', exists: path => path === bundled + '/docker' })
+  assert.equal(env.PATH, '/opt/node/bin:/usr/bin:' + bundled)
 })
 
 test('direct setup rejects an unsupported runtime before snapshot or dependency work', async () => {
@@ -76,15 +82,20 @@ test('Windows env keeps native home, single PATH, and literal Docker container p
   assert.equal(env.MSYS2_ARG_CONV_EXCL, '*')
 })
 
+test('Windows lifecycle defaults to the native home when Git Bash supplied a POSIX home', () => {
+  const env = hostEnvironment({ platform: 'win32', bash: 'C:/Program Files/Git/bin/bash.exe', env: { HOME: '/c/Users/wrong' } })
+  assert.equal(env.HOME, homedir().replaceAll('\\', '/'))
+})
+
 test('POSIX lifecycle children use the validated interpreter before another Node on PATH', () => {
   for (const platform of ['darwin', 'linux']) {
     const execPath = '/opt/node@24/bin/node'
     const env = { PATH: '/opt/node@26/bin:/bin:/opt/node@24/bin', HOME: '/Users/alice', CUSTOM: 'preserved' }
-    const actual = hostEnvironment({ platform, env, execPath })
+    const actual = hostEnvironment({ platform, env, execPath, exists: () => false })
     assert.deepEqual(actual, { ...env, PATH: '/opt/node@24/bin:/opt/node@26/bin:/bin' })
-    assert.deepEqual(hostEnvironment({ platform, env: actual, execPath }), actual)
+    assert.deepEqual(hostEnvironment({ platform, env: actual, execPath, exists: () => false }), actual)
     assert.equal(env.PATH, '/opt/node@26/bin:/bin:/opt/node@24/bin', 'the caller environment is not mutated')
-    assert.equal(hostEnvironment({ platform, env: {}, execPath }).PATH, '/opt/node@24/bin')
+    assert.equal(hostEnvironment({ platform, env: {}, execPath, exists: () => false }).PATH, '/opt/node@24/bin')
   }
 })
 

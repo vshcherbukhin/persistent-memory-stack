@@ -37,7 +37,7 @@ describe('native Windows host execution', () => {
   })
   it('keeps macOS npm children on the validated runtime despite another Homebrew Node on PATH', () => {
     const macNode = '/opt/homebrew/Cellar/node@24/24.14.1/bin/node'
-    const options = { platform: 'darwin' as const, execPath: macNode, env: { PATH: '/opt/homebrew/bin:/usr/bin', CUSTOM: 'preserved' } }
+    const options = { platform: 'darwin' as const, execPath: macNode, env: { PATH: '/opt/homebrew/bin:/usr/bin', CUSTOM: 'preserved' }, exists: () => false }
     expect(hostCommand('npm', ['run', 'setup'], options)).toEqual({ command: 'npm', args: ['run', 'setup'], env: { PATH: '/opt/homebrew/Cellar/node@24/24.14.1/bin:/opt/homebrew/bin:/usr/bin', CUSTOM: 'preserved' } })
     expect(hostCommand('node', ['-v'], options).command).toBe(macNode)
     const once = hostEnvironment(options)
@@ -48,6 +48,30 @@ describe('native Windows host execution', () => {
 })
 
 describe('platform prerequisites and app paths', () => {
+  it('finds the installed Docker Desktop CLI without overriding an inherited PATH', () => {
+    const home = '/Users/Test Person'
+    const bundled = '/Applications/Docker.app/Contents/Resources/bin'
+    const options = { platform: 'darwin' as const, execPath: '/opt/node/bin/node', env: { HOME: home, PATH: '/usr/bin' }, exists: (path: string) => path === bundled + '/docker' }
+    expect(hostCommand('docker', ['info'], options).env.PATH).toBe('/opt/node/bin:/usr/bin:' + bundled)
+    const userBin = home + '/.docker/bin'
+    expect(hostEnvironment({ ...options, exists: path => path === userBin + '/docker' }).PATH).toBe('/opt/node/bin:/usr/bin:' + userBin)
+    expect(hostEnvironment({ ...options, platform: 'linux' }).PATH).toBe('/opt/node/bin:/usr/bin')
+  })
+
+  it('reuses running Ollama, starts Homebrew installs as a service, and preserves standalone startup', () => {
+    const host = { platform: 'darwin', brewPath: '/opt/homebrew/bin/brew', hasDocker: true, hasOllama: true }
+    expect(buildPrereqInstallPlan('ollama', { ...host, ollamaRunning: true })).toEqual([])
+    expect(buildPrereqInstallPlan('ollama', { ...host, hasBrewOllama: true })).toEqual([
+      { id: 'start-ollama', name: 'Start Ollama', cmd: [host.brewPath, 'services', 'start', 'ollama'] },
+    ])
+    expect(buildPrereqInstallPlan('ollama', host)).toEqual([
+      { id: 'start-ollama', name: 'Start Ollama', cmd: ['ollama', 'serve'], detached: true },
+    ])
+    expect(buildPrereqInstallPlan('ollama', { ...host, hasOllama: false }).map(step => step.cmd)).toEqual([
+      [host.brewPath, 'install', 'ollama'], [host.brewPath, 'services', 'start', 'ollama'],
+    ])
+  })
+
   it('accepts only an identified Linux Docker engine', () => {
     expect(parseDockerInfo('linux\r\n', 0).ok).toBe(true)
     expect(parseDockerInfo('windows', 0)).toMatchObject({ ok: false, detail: expect.stringContaining('Linux containers') })
@@ -109,5 +133,13 @@ describe('platform prerequisites and app paths', () => {
     expect(apps.codexDesktop).toBe(false)
     expect(probes).not.toContain('')
     expect(probes.every((path) => path.startsWith('/'))).toBe(true)
+  })
+  it('recognizes the unified ChatGPT app as Codex Desktop without requiring a CLI profile', () => {
+    const app = '/Applications/ChatGPT.app'
+    const options = { platform: 'darwin' as const, env: {}, macBundleIdentifier: () => 'com.openai.codex' }
+    expect(readApps('/Users/person', options, path => path === app)).toMatchObject({
+      codexCli: false, codexDesktop: true, paths: { codexApp: app },
+    })
+    expect(readApps('/Users/person', { ...options, macBundleIdentifier: () => 'com.openai.chat' }, path => path === app).codexDesktop).toBe(false)
   })
 })

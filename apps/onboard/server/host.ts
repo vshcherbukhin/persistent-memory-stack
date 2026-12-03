@@ -1,6 +1,7 @@
 /** Native host commands. Windows never resolves `bash` through the WSL alias or
  * launches npm.cmd through a shell; arguments and credentials stay in argv/env. */
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 
 export interface HostOptions {
@@ -20,7 +21,15 @@ export function hostEnvironment(options: HostOptions = {}): NodeJS.ProcessEnv {
     // npm's shebang and npm script children must use the same Node as precheck,
     // even after Homebrew's shellenv prepends an unversioned Node installation.
     const runtimeDir = posix.dirname(options.execPath ?? process.execPath)
-    env.PATH = [runtimeDir, ...(env.PATH ?? '').split(':').filter(path => path && path !== runtimeDir)].join(':')
+    const paths = [runtimeDir, ...(env.PATH ?? '').split(':').filter(Boolean)]
+    if ((options.platform ?? process.platform) === 'darwin') {
+      const home = env.HOME || homedir()
+      const exists = options.exists ?? existsSync
+      const dockerBins = [posix.join(home, '.docker/bin'), '/Applications/Docker.app/Contents/Resources/bin',
+        posix.join(home, 'Applications/Docker.app/Contents/Resources/bin')]
+      paths.push(...dockerBins.filter(path => exists(posix.join(path, 'docker'))))
+    }
+    env.PATH = [...new Set(paths)].join(':')
     return env
   }
   const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path')

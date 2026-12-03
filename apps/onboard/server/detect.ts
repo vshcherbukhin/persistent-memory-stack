@@ -8,6 +8,7 @@
  * limited to the agent apps actually installed.
  */
 import os from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
@@ -43,7 +44,7 @@ export interface AppProbes {
   claudeDesktopCfg: boolean // ~/Library/Application Support/Claude/claude_desktop_config.json
   claudeApp: boolean // /Applications/Claude.app
   codexToml: boolean // ~/.codex/config.toml (Codex CLI + Desktop share this)
-  codexApp: boolean // /Applications/Codex.app
+  codexApp: boolean // Codex desktop app, including the unified ChatGPT bundle
 }
 
 export interface AppDetection {
@@ -68,6 +69,7 @@ export function detectApps(p: AppProbes): AppDetection {
 export interface AppPathOptions {
   platform?: NodeJS.Platform
   env?: NodeJS.ProcessEnv
+  macBundleIdentifier?: (app: string) => string | null
 }
 
 /** Explicit platform paths make detection portable and deterministic in tests. */
@@ -95,12 +97,30 @@ function subdirectories(path: string): string[] {
   try { return readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) } catch { return [] }
 }
 
+function readMacBundleIdentifier(app: string): string | null {
+  try {
+    return execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print CFBundleIdentifier', posix.join(app, 'Contents', 'Info.plist')], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1000,
+    }).trim()
+  } catch { return null }
+}
+
 export function readApps(home = homedir(), options: AppPathOptions = {}, exists: (path: string) => boolean = existsSync, directories: (path: string) => string[] = subdirectories): AppDetection & { paths: Record<keyof AppProbes, string> } {
   const paths = appProbePaths(home, options)
   const probes = Object.fromEntries(
     Object.entries(paths).map(([k, v]) => [k, !!v && exists(v)]),
   ) as unknown as AppProbes
-  if ((options.platform ?? process.platform) === 'win32') {
+  const platform = options.platform ?? process.platform
+  if (platform === 'darwin' && !probes.codexApp) {
+    const bundleIdentifier = options.macBundleIdentifier ?? readMacBundleIdentifier
+    const app = ['/Applications/ChatGPT.app', posix.join(home, 'Applications', 'ChatGPT.app')]
+      .find(candidate => exists(candidate) && bundleIdentifier(candidate) === 'com.openai.codex')
+    if (app) {
+      paths.codexApp = app
+      probes.codexApp = true
+    }
+  }
+  if (platform === 'win32') {
     const env = options.env ?? process.env
     const local = env.LOCALAPPDATA || win32.join(home, 'AppData', 'Local')
     probes.claudeApp ||= exists(win32.join(local, 'Programs', 'Claude', 'Claude.exe'))
