@@ -122,6 +122,9 @@ successful extraction test. See
 Review the detected Claude and Codex tools. Only the tools you choose receive a
 Persistent Memory stream-MCP registration.
 
+On macOS, **Codex Desktop** includes the unified ChatGPT app that contains Codex.
+Both Codex choices use the same MCP configuration.
+
 ![Ecosystem detection](../assets/lifecycle/onboarding/installer-ecosystem.png)
 
 ## 7. Choose registration level

@@ -110,4 +110,12 @@ describe('platform prerequisites and app paths', () => {
     expect(probes).not.toContain('')
     expect(probes.every((path) => path.startsWith('/'))).toBe(true)
   })
+  it('recognizes the unified ChatGPT app as Codex Desktop without requiring a CLI profile', () => {
+    const app = '/Applications/ChatGPT.app'
+    const options = { platform: 'darwin' as const, env: {}, macBundleIdentifier: () => 'com.openai.codex' }
+    expect(readApps('/Users/person', options, path => path === app)).toMatchObject({
+      codexCli: false, codexDesktop: true, paths: { codexApp: app },
+    })
+    expect(readApps('/Users/person', { ...options, macBundleIdentifier: () => 'com.openai.chat' }, path => path === app).codexDesktop).toBe(false)
+  })
 })
