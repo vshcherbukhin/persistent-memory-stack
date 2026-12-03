@@ -7,7 +7,7 @@ import { posix, win32 } from 'node:path'
 import { hostCommand, nativeWindowsPath } from './host.js'
 import type { DiskResources, ResourceSnapshot } from '../shared/resource-policy.js'
 
-export interface ResourceCommandResult { code: number | null; stdout: string; timedOut?: boolean }
+export interface ResourceCommandResult { code: number | null; stdout: string; timedOut?: boolean; failureCode?: string; stderr?: string }
 export interface FilesystemStats { bsize: bigint; blocks: bigint; bavail: bigint }
 export interface ResourceProbeIO {
   statfs: (path: string) => Promise<FilesystemStats>
@@ -181,13 +181,29 @@ export function parseDockerStorageBytes(value: unknown): number | null {
 }
 export function parseDockerResources(result: ResourceCommandResult): ResourceSnapshot['docker'] {
   const failed = (reason: string): ResourceSnapshot['docker'] => ({ status: 'unavailable', totalMemoryBytes: null, cpuCount: null, arch: null, storageFreeBytes: null, reason })
-  if (result.code !== 0) return failed(result.timedOut ? 'Docker did not respond in time. Check Docker Desktop and recheck resources.' : 'Docker resource information is unavailable. Start Docker Desktop, select Linux containers, then recheck.')
+  if (result.code !== 0) {
+    const stderr = result.stderr ?? ''
+    if (result.timedOut) return failed('Docker did not respond in time. Wait for Docker Desktop to be ready, then recheck resources.')
+    if (result.failureCode === 'ENOENT') return failed('The Docker command was not found. Install Docker Desktop or make its CLI available, then recheck.')
+    if (['EACCES', 'EPERM'].includes(result.failureCode ?? '') || /permission denied|operation not permitted|access is denied/i.test(stderr)) {
+      return failed('Setup cannot access Docker. Check the current Docker context and socket permissions in your Terminal, then recheck.')
+    }
+    if (/context.+(?:not found|does not exist)|unable to resolve docker endpoint/i.test(stderr)) {
+      return failed('The selected Docker context is unavailable. Select your local Docker Desktop context, then recheck.')
+    }
+    if (result.failureCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return failed('Docker returned more resource information than setup could read. Run docker info in Terminal to check the engine, then recheck.')
+    if (/cannot connect|failed to connect to the docker API|is the docker daemon running|connection refused/i.test(stderr)) {
+      return failed('Setup could not reach the Docker engine. Start Docker Desktop and wait for its engine to be ready, then recheck.')
+    }
+    return failed('Docker could not report its resources. Run docker info in Terminal to check the Docker engine and context, then recheck.')
+  }
   let data: Record<string, unknown>
   try {
     const value: unknown = JSON.parse(result.stdout)
     if (!value || typeof value !== 'object' || Array.isArray(value)) return failed('Docker returned unreadable resource information. Recheck Docker Desktop.')
     data = value as Record<string, unknown>
   } catch { return failed('Docker returned unreadable resource information. Recheck Docker Desktop.') }
+  if (typeof data.OSType !== 'string' || !data.OSType) return failed('Docker resource information did not identify the engine OS. Recheck your Docker context.')
   if (data.OSType !== 'linux') return { ...failed('This stack needs Docker Linux containers. Switch Docker Desktop to its Linux engine and recheck.'), status: 'unsupported' }
   const storage = Array.isArray(data.DriverStatus) ? data.DriverStatus.find(row => Array.isArray(row) && row[0] === 'Data Space Available') : undefined
   const storageFreeBytes = parseDockerStorageBytes(storage?.[1])
@@ -248,8 +264,14 @@ export async function readResources(options: ReadResourcesOptions): Promise<Reso
       let resolved: ReturnType<typeof hostCommand>
       try { resolved = hostCommand(command, args, { platform: hostPlatform, env }) }
       catch { resolve({ code: null, stdout: '' }); return }
-      execFile(resolved.command, resolved.args, { env: resolved.env, encoding: 'utf8', timeout, maxBuffer: 128 * 1024, windowsHide: true }, (error, stdout) => {
-        resolve({ code: error ? (typeof error.code === 'number' ? error.code : null) : 0, stdout: error ? '' : stdout, timedOut: !!error?.killed })
+      execFile(resolved.command, resolved.args, { env: resolved.env, encoding: 'utf8', timeout, maxBuffer: 128 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+        resolve({
+          code: error ? (typeof error.code === 'number' ? error.code : null) : 0,
+          stdout: error ? '' : stdout,
+          stderr: error ? stderr : undefined,
+          timedOut: !!error?.killed,
+          failureCode: typeof error?.code === 'string' ? error.code : undefined,
+        })
       })
     }),
     ...options.io,

@@ -164,7 +164,7 @@ async function prereqState() {
       detail: !ollamaInstalled
         ? 'Ollama not installed.'
         : !ollamaRunning
-          ? `Ollama installed but not reachable at ${OLLAMA_URL}.`
+          ? 'Ollama is installed but its configured endpoint is unreachable.'
           : `${models.length} model(s) pulled.`,
     },
     models: models.map((m) => m.name),
@@ -266,12 +266,17 @@ app.post<{ Body: { component: PrereqComponent; resourceAcknowledged?: boolean } 
     const state = await prereqState()
     const nodeVersions = process.platform === 'win32' && (req.body.component === 'node' || req.body.component === 'npm')
       ? await execCapture('winget', ['show', '--id', 'OpenJS.NodeJS.LTS', '--exact', '--source', 'winget', '--versions', '--accept-source-agreements']) : null
+    const brewPath = state.homebrew.path
+    const hasBrewOllama = req.body.component === 'ollama' && !state.ollama.running && state.ollama.installed && !!brewPath
+      && (await execCapture(brewPath, ['list', '--versions', 'ollama'])).code === 0
     const plan = buildPrereqInstallPlan(req.body.component, {
       platform: process.platform,
       brewPath: state.homebrew.path,
       hasDocker: !!state.docker.installed,
       hasCompose: !!state.compose.ok,
       hasOllama: !!state.ollama.installed,
+      ollamaRunning: state.ollama.running,
+      hasBrewOllama,
       root: PM_ROOT,
       wingetPath: state.wingetPath, dockerDesktopPath: state.dockerDesktopPath, hasDockerDesktop: state.hasDockerDesktop,
       node24Version: nodeVersions?.code === 0 ? node24FromWingetVersions(nodeVersions.stdout) : null,
@@ -293,7 +298,10 @@ app.post<{ Body: { component: PrereqComponent; resourceAcknowledged?: boolean } 
     }
     const ready = await waitForPrereqReady(req.body.component, emit)
     if (!ready) {
-      emit({ type: 'error', message: `${req.body.component} did not become ready in time.` })
+      const hint = req.body.component === 'ollama'
+        ? ' Check the configured Ollama endpoint.' + (process.platform === 'darwin' ? ' For a Homebrew installation, run brew services info ollama in Terminal.' : '')
+        : ''
+      emit({ type: 'error', message: `${req.body.component} did not become ready in time.${hint}` })
       emit({ type: 'done', ok: false })
       return
     }

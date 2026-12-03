@@ -79,6 +79,17 @@ remain unchanged.
 
 ![Environment pre-check](../assets/lifecycle/onboarding/installer-prereqs.png)
 
+On macOS, the installer checks the standard Docker Desktop CLI locations when Docker is outside the Terminal's PATH. If you run Docker directly before opening the installer and the Terminal cannot find it, add Docker Desktop's CLI directories for that Terminal session.
+
+```zsh
+export PATH="$PATH:$HOME/.docker/bin:/Applications/Docker.app/Contents/Resources/bin"
+docker --version
+```
+
+If the resource check fails, use its message to distinguish a missing CLI, local socket access, the selected context, and engine readiness.
+
+The installer reuses an already-running Ollama service. For an existing Homebrew installation, **Start** uses `brew services start ollama` and waits for the HTTP endpoint to respond.
+
 ## 3. Set up the local dashboard
 
 An optional dashboard password sends **Go to dashboard** through the local login
@@ -121,6 +132,9 @@ successful extraction test. See
 
 Review the detected Claude and Codex tools. Only the tools you choose receive a
 Persistent Memory stream-MCP registration.
+
+On macOS, **Codex Desktop** includes the unified ChatGPT app that contains Codex.
+Both Codex choices use the same MCP configuration.
 
 ![Ecosystem detection](../assets/lifecycle/onboarding/installer-ecosystem.png)
 
